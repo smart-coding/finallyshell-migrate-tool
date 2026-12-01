@@ -14,6 +14,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -50,6 +51,10 @@ type app struct {
 	// 与 cfg.HideDeleted 互斥同步（ui.Checkbox 需要可写 *bool）。
 	showDeletedView bool
 
+	// 复制成功的就地反馈：显示在复制按钮右侧，copiedFlash 后自动消失
+	copiedFor string
+	copiedAt  time.Time
+
 	reveal  bool   // 详情里明文显示
 	secret  string // 已读出的密码（选中主机）
 	newVal  string // 新密码输入框
@@ -59,6 +64,9 @@ type app struct {
 	imp    *importState   // 打开的导入窗口
 	impWin *mygo.Window
 }
+
+// copiedFlash 是“已复制 ✓”就地反馈的停留时长。
+const copiedFlash = 2 * time.Second
 
 // showDeleted 是“显示已删除”的当前生效状态。
 func (a *app) showDeleted() bool { return a.showDeletedView }
@@ -248,7 +256,11 @@ func (a *app) copyPassword(h host, key string) {
 					a.setStatus("复制失败: "+werr.Error(), true)
 					return
 				}
-				a.setStatus("密码已复制到剪贴板", false)
+				// 就地反馈：复制按钮右侧显示“已复制 ✓”，2 秒后消失。
+				// AfterFunc 只触发一次重绘；渲染条件按 copiedAt 判断。
+				a.copiedFor, a.copiedAt = h.ID, time.Now()
+				a.setStatus("", false)
+				time.AfterFunc(copiedFlash, func() { a.post(func() {}) })
 			}
 		})
 	}()
@@ -420,15 +432,17 @@ func (a *app) view(c *ui.Context) {
 		// 详情
 		a.detail(c)
 
-		// 状态栏
-		if a.status != "" {
-			s := ui.Text(c, a.status).FontSize(12)
-			if a.statusE {
-				s.TextColor(c.Theme().Danger)
-			} else {
-				s.TextColor(c.Theme().Accent)
+		// 状态栏（常驻固定高度：消息出现/消失不挤压上方列表）
+		ui.Box(c).FillWidth().Height(18).Children(func() {
+			if a.status != "" {
+				s := ui.Text(c, a.status).FontSize(12)
+				if a.statusE {
+					s.TextColor(c.Theme().Danger)
+				} else {
+					s.TextColor(c.Theme().Accent)
+				}
 			}
-		}
+		})
 	})
 }
 
@@ -555,6 +569,9 @@ func (a *app) detail(c *ui.Context) {
 			if a.stored[key] {
 				if ui.Button(c, "复制").Clicked() {
 					a.copyPassword(h, key) // 不显示明文也能直接复制
+				}
+				if a.copiedFor == h.ID && time.Since(a.copiedAt) < copiedFlash {
+					ui.Text(c, "已复制 ✓").FontSize(12).Shrink(0).TextColor(c.Theme().Accent)
 				}
 			}
 		})
