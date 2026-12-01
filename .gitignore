@@ -1,6 +1,9 @@
 # AI 会话开发记录（私有，绝不入库）
 .zcode/
 
+# 用户自己的构建工作区（finallyshell 本体相关，与本仓库无关）
+_build_finallyshell/
+
 # 构建产物
 *.exe
 *.test

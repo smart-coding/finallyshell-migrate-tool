@@ -17,6 +17,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/transfer"
 )
 
 // service、secrets、host、hostsPath、loadHosts、loginKey 复用 main.go 的。
@@ -225,6 +226,37 @@ func (a *app) revealSecret(h host, key string) {
 
 func (a *app) hideSecret() {
 	a.post(func() { a.reveal = false })
+}
+
+// copyPassword 把主机的登录凭据复制到剪贴板（后台读取，不显示明文）。
+// 写入时标记 Concealed，避免密码进入系统剪贴板历史。
+func (a *app) copyPassword(h host, key string) {
+	go func() {
+		v, err := secrets.Get(key)
+		a.post(func() {
+			// 选中项可能已切换
+			if cur, ok := a.selected(); !ok || cur.ID != h.ID {
+				return
+			}
+			switch {
+			case errors.Is(err, mygo.ErrSecretNotFound):
+				a.setStatus("还没有保存过密码（勾选“记住密码”并连上一次后才会有）", true)
+			case err != nil:
+				a.setStatus("读取失败: "+err.Error(), true)
+			default:
+				if werr := mygoClipboardWrite(string(v)); werr != nil {
+					a.setStatus("复制失败: "+werr.Error(), true)
+					return
+				}
+				a.setStatus("密码已复制到剪贴板", false)
+			}
+		})
+	}()
+}
+
+// mygoClipboardWrite 把文本写进剪贴板（Concealed），失败返回错误。
+func mygoClipboardWrite(text string) error {
+	return mygo.Clipboard.Write(transfer.TextData(text), mygo.ClipboardOptions{Concealed: true})
 }
 
 // saveNew 把输入框里的新密码写进凭据管理器。
@@ -518,6 +550,11 @@ func (a *app) detail(c *ui.Context) {
 			} else {
 				if ui.Button(c, "隐藏").Clicked() {
 					a.hideSecret()
+				}
+			}
+			if a.stored[key] {
+				if ui.Button(c, "复制").Clicked() {
+					a.copyPassword(h, key) // 不显示明文也能直接复制
 				}
 			}
 		})
